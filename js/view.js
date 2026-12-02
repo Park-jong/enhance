@@ -311,6 +311,20 @@
   }
 
   /**
+   * 칩 안 HTML은 이벤트 종류가 바뀔 때만 쓰고, 매초 바뀌는 남은 시간은 시계 글자만 바꾼다(REQ-056):
+   * 누르는 동안 눌린 칩 안 요소가 교체되면 브라우저가 click을 보내지 않아 칩 클릭이 가끔 무시된다
+   */
+  function renderChipContent(chip, a) {
+    const clock = chip.dataset.event === a.id && chip.querySelector('.ev-clock');
+    if (!clock) {
+      setHTML(chip, eventChipHTML(a));
+      chip.dataset.event = a.id;
+      return;
+    }
+    const text = E.fmtEventClock(a.remainMs);
+    if (clock.textContent !== text) clock.textContent = text;
+  }
+  /**
    * 헤더 이벤트 칩과 상세 팝오버(매 틱). 활성 이벤트가 없으면 칩·팝오버를 모두 숨긴다:
    * 이벤트가 끝나거나 상태가 교체돼도 열린 팝오버가 남지 않는다(V1). 팝오버 내용은 열려 있을 때만 갱신
    */
@@ -324,7 +338,7 @@
       pop.hidden = true;
       return;
     }
-    setHTML(chip, eventChipHTML(a));
+    renderChipContent(chip, a);
     // 열린 호버 툴팁을 틱마다 다시 쓰지 않게 글자가 바뀔 때(초 단위)만 쓴다
     const label = eventChipLabel(a);
     if (chip.title !== label) chip.title = label;
@@ -539,7 +553,8 @@
     $('#vDest').textContent = isMax ? '-' : c.dest + '%';
     $('#vCost').textContent = isMax ? '-' : fmt(R.cost(l));
     // 판매 지급 미리보기(상인 특성·인장 포함, 실제 지급과 같은 함수). 단계와 특성을 같은 view에서 읽어
-    // 연출 중에도 시도 직전 단계의 가격에 새 각인이 섞이지 않는다(파괴 연출 중 sw가 없어도 같은 값)
+    // 연출 중에도 시도 직전 단계의 가격에 새 각인이 섞이지 않는다(파괴 연출 중 sw가 없어도 같은 값).
+    // 실제 검 대신 { trait }만 넘긴다: payoutPreview는 검에서 상인 특성만 읽고, 연출 중 실제 검은 이미 새 각인을 가졌거나 사라졌다
     $('#vSell').textContent = fmt(R.payoutPreview(S, R.sell(l), { trait: view.trait || null }));
     const protWarn = !ui.view && !isMax && C.DESTROY[l] > 0 && sw.prot <= 0;
     $('#destWarn').hidden = !protWarn;
@@ -1050,7 +1065,7 @@
     const claimed = C.ACHIEVEMENTS.filter(a => A.achState(S, a.id) === C.ACH_CLAIMED);
     const option = (id, label) => `<button class="title-opt ${S.title === id ? 'on' : ''}" data-act="setTitle" data-id="${id}" aria-pressed="${S.title === id}">${label}</button>`;
     const hint = claimed.length ? '' : '<small class="muted">업적 보상을 받으면 칭호를 고를 수 있습니다</small>';
-    return `<div class="title-pick"><span class="muted">${ic('title')} 칭호</span>${option(C.TITLE_NONE, '없음')}${claimed.map(a => option(a.id, `「${a.title}」`)).join('')}${hint}</div>`;
+    return `<div class="title-pick"><span class="muted">${decoIc('title')} 칭호</span>${option(C.TITLE_NONE, '없음')}${claimed.map(a => option(a.id, `「${a.title}」`)).join('')}${hint}</div>`;
   }
   function achSectionHTML(S) {
     const claimed = C.ACHIEVEMENTS.filter(a => A.achState(S, a.id) === C.ACH_CLAIMED).length;

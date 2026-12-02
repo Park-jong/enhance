@@ -8,6 +8,7 @@
  *  (f) 모바일 폭(360·375px)에서 특성 칩이 있는 보관함 카드가 늘어나거나 넘치지 않고 가로 스크롤이 생기지 않는다(m2-traits AC 51)
  *  (h) 채워진 기록 탭(일일 과제·업적·긴 칭호·탭 점)이 360·375px·1280px에서 가로로 넘치지 않고, 1280x800·1280x600에서 5탭 높이 검사(V4)를 통과한다
  *  (i) 시간 이벤트 칩·팝오버(7-2)가 360·375·520·521·720·721·760·1280px에서 헤더를 넘치게 하지 않고 헤더 항목끼리 겹치지 않으며, 팝오버가 화면 안에서 열리고 닫히며, 이벤트 종료 후 칩이 사라진다.
+ *      칩을 누른 채 남은 시간이 바뀐 뒤 놓아도 팝오버가 열린다(REQ-056, 720px).
  *      저장 실패 배지·큰 골드·기념비·칭호 배지·광석이 함께 있는 최악 조합 스트레스(320~1000px 8개 폭) 포함. index.html은 시드 저장, test.html은 조작판 버튼으로 이벤트를 지정한다
  *      기본 헤더와 최악 조합 헤더를 300~1400px 1px 간격으로 훑어(한 줄↔두 줄 경계 포함) 겹침·넘침·로고 줄바꿈이 없고 설정 버튼이 오른쪽 끝에 붙는지 보고,
  *      최악 조합의 경계(두 줄인 가장 넓은 폭)와 360px에서 설정 팝오버가 화면 안에 열리는지 본다
@@ -73,6 +74,8 @@ const EVENT_SWEEP_MAX = 1400;
 const EVENT_REPORT_WIDTHS = [320, 360, 720, 721, 1000, 1280, 1400];
 const EVENT_NAME_HIDE_MAX = 520;  // (i) 이 폭 이하에서는 칩의 이름 글자를 화면에서 감춘다(css 규칙과 같은 경계)
 const EVENT_MOBILE_MAX = 720;     // (i) 이 폭 이하에서는 모바일 에뮬레이션으로 연다
+const CHIP_HOLD_VIEWPORT = { width: 720, height: 800 };   // (i) REQ-056: 누르는 동안 칩 시계가 바뀌어도 클릭이 살아남는지 보는 폭(가끔 실패가 보고된 폭)
+const CLOCK_TICK_WAIT_MS = 2500;  // (i) 칩 시계(초 단위)가 한 번 바뀔 때까지 기다리는 상한(틱 500ms 기준 넉넉히)
 const EVENT_TEST_ID = 'luck';     // (i) 이름이 가장 긴 이벤트(헤더 폭 최악)
 const EVENT_SEED_REMAIN_MS = 125000;
 const EVENT_STRESS_GOLD = 9e15;   // (i) 스트레스: 자릿수 많은 골드
@@ -551,6 +554,18 @@ const EVENT_MEASURE = `(() => {
 const popInside = m => !!m.pop && m.pop.l >= -EVENT_EDGE_PX && m.pop.r <= m.vw + EVENT_EDGE_PX && m.pop.w > 0;
 const CLOCK_PATTERN = /^\d:\d\d$/;
 const centerOf = sel => `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
+/** sel의 중심을 레이아웃이 멈춘 뒤에 구한다: 잇따라 두 번 읽은 중심이 같을 때(시간 안에 멈추지 않으면 마지막 값) */
+async function settledCenterOf(page, sel) {
+  let last = null;
+  let center = null;
+  await pollUntil(async () => {
+    center = await page.evaluate(centerOf(sel));
+    const same = !!last && last.x === center.x && last.y === center.y;
+    last = center;
+    return same;
+  });
+  return center;
+}
 const TAB_OUTSIDE_POPOVER_CENTER = `(() => {
   const p = document.getElementById('eventPop').getBoundingClientRect();
   const centers = [...document.querySelectorAll('[data-act="tab"]')].filter(b => !b.classList.contains('on')).map(b => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
@@ -584,12 +599,32 @@ async function eventLayoutAt(cdp, page, vp, label) {
   await page.click({ x: 2, y: vp.height - 2 });   // 헤더·팝오버 밖(왼쪽 아래 모서리)
   check(`${label} outside click closes the popover`, await page.waitFor(`document.getElementById('eventPop').hidden`));
 
-  await page.click(await page.evaluate(centerOf('#eventChip')));
+  // 720px 이하에서는 닫힌 팝오버가 헤더 흐름에서 빠지므로 레이아웃이 멈춘 뒤 칩 위치를 다시 구한다(방어용: 실측에서는 칩이 움직이지 않음)
+  await page.click(await settledCenterOf(page, '#eventChip'));
   check(`${label} popover reopens`, await page.waitFor(`!document.getElementById('eventPop').hidden`));
   // 팝오버가 일부 탭 위를 덮을 수 있으니, 중심이 팝오버 밖인 비활성 탭을 눌러 탭 전환 닫기를 검사한다
   await page.click(await page.evaluate(TAB_OUTSIDE_POPOVER_CENTER));
   check(`${label} tab switch closes the popover`, await page.waitFor(`document.getElementById('eventPop').hidden`));
   await page.click(await page.evaluate(centerOf('[data-act="tab"][data-id="shop"]')));
+}
+
+/**
+ * (i) REQ-056: 칩(남은 시간 글자)을 누른 채 시계가 한 번 바뀐 뒤 놓아도 팝오버가 열린다.
+ * 칩 안 요소를 매초 통째로 다시 쓰면 눌린 요소가 사라져 브라우저가 click을 보내지 않는다(가끔 실패하던 원인)
+ */
+async function chipClickSurvivesClockTick(cdp, page, label) {
+  await setViewport(cdp, CHIP_HOLD_VIEWPORT);
+  const clockText = `document.querySelector('#eventChip .ev-clock').textContent`;
+  const before = await page.evaluate(clockText);
+  const p = await settledCenterOf(page, '#eventChip .ev-clock');
+  await page.press(p.x, p.y);
+  const ticked = await page.waitFor(`${clockText} !== ${JSON.stringify(before)}`, CLOCK_TICK_WAIT_MS);
+  await page.release(p.x, p.y);
+  const opened = await page.waitFor(`!document.getElementById('eventPop').hidden`);
+  check(`${label} chip click opens the popover even when the clock re-renders while the button is held`, ticked && opened,
+    JSON.stringify({ before, after: await page.evaluate(clockText), ticked, opened }));
+  await page.click({ x: 2, y: CHIP_HOLD_VIEWPORT.height - 2 });
+  check(`${label} outside click closes the popover after the held click`, await page.waitFor(`document.getElementById('eventPop').hidden`));
 }
 
 const SETTINGS_POP_WIDTH = 360;   // (i) 좁은 폰 폭에서도 설정 팝오버가 화면 안에 열리는지 본다
@@ -667,6 +702,7 @@ async function eventChipLayout(cdp, page) {
   seed.events.active = { id: EVENT_TEST_ID, remainMs: EVENT_SEED_REMAIN_MS };
   check('(i) index.html loads with an active event', await openGame(cdp, page, { save: JSON.stringify(seed) }));
   for (const vp of EVENT_VIEWPORTS) await eventLayoutAt(cdp, page, vp, `(i) index.html ${vp.width}x${vp.height}`);
+  await chipClickSurvivesClockTick(cdp, page, `(i) index.html ${CHIP_HOLD_VIEWPORT.width}x${CHIP_HOLD_VIEWPORT.height}`);
 
   // 최악 조합 스트레스: 저장 실패 배지 + 큰 골드·파편 + 광석 3종 최대 + 기념비 배지 + 가장 긴 칭호 + 이벤트 칩 (저장 실패는 setItem이 던지게 해 실제 경로로 만든다)
   const stress = JSON.parse(sinkSeedSave());

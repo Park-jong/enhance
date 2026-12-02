@@ -52,11 +52,11 @@
 
   // epoch: 상태를 통째로 바꿀 때(resetUiFor)마다 증가. 진행 중인 강화 연출이 바뀐 상태에 결과를 적용하지 않게 한다
   // eventLastMono·eventLastWall: 직전 틱의 단조 시계·기기 시계(이벤트 dt와 catch-up 보너스 판정, stepEventClock)
-  // pendingAch: 아직 알리지 않은 업적 달성 id(강화 결과 공개 전·멈춤·숨김 동안, deferAchieved / flushAchieved)
+  // notices: 아직 알리지 않은 알림 대기열(강화 결과 공개 전·멈춤·숨김 동안, deferNotice / deferAchieved / flushNotices)
   const ui = {
     tab: 'shop', dragId: null, armed: {}, busy: false, view: null, epoch: 0,
     huntUntil: 0, nextAutoAt: now() + I.autoInterval(S), nextEnhanceAt: 0,
-    eventLastMono: mono(), eventLastWall: now(), pendingAch: [],
+    eventLastMono: mono(), eventLastWall: now(), notices: [],
   };
   let lastSaveAt = 0;
   let saveFailNoticed = false;
@@ -159,32 +159,49 @@
   }
   /**
    * 업적 동기화(새로 조건을 만족한 업적을 달성으로 래치)의 유일한 호출 길. 활성 탭 경로에서만 불린다(멈춘 탭은 resume·tick·입력이 먼저 막힘).
-   * 새 달성은 토스트 1개로 알린다(여러 개면 합침, skipFx와 무관). announceNow=false면 알림 없이 목록만 돌려준다(강화·복귀: deferAchieved로 넘겨 flushAchieved가 알림)
+   * 새 달성은 토스트 1개로 알린다(여러 개면 합침, skipFx와 무관). announceNow=false면 알림 없이 목록만 돌려준다(강화·복귀·stale: deferAchieved로 넘겨 flushNotices가 알림)
    */
   function syncAchievements(announceNow = true) {
     const fresh = A.syncAchievements(S);
     if (announceNow) announceAchieved(fresh);
     return fresh;
   }
-  function announceAchieved(ids) {
-    if (!ids.length) return;
-    const msg = V.achReachedText(ids);
+  /** 좋은 소식 알림 1건: 강조 토스트 + 로그 */
+  function announceSpecial(msg) {
     FX.toast(msg, 'special');
     FX.log(msg, 'good');
   }
+  function announceAchieved(ids) {
+    if (ids.length) announceSpecial(V.achReachedText(ids));
+  }
+
   /**
-   * 미뤄 알릴 업적 달성(V9): 강화는 결과 공개 뒤에, 멈춘 탭·숨긴 탭은 복귀(resume) 때 알린다. 연출 중 이어받기로 강화가 중간에 끝나도
-   * 목록은 ui에 남아 복귀 정산이 알린다(상태 교체로 버리지 않고 알리는 순간의 상태로 대상을 거른다). 새 게임만 비운다
+   * 미뤄 알릴 알림 대기열(V9). 강화 결과 알림은 결과 공개 뒤에, 멈춘 탭·숨긴 탭에서 생긴 알림은 복귀(resume) 때 넣은 순서대로 알린다.
+   * 연출 중 이어받기(takeOver·stale 수령의 이어받기)로 강화가 중간에 끝나도 대기열은 ui에 남아 그 경로가 알린다
+   * (상태 교체로 버리지 않고 알리는 순간의 상태로 대상을 거른다). 새 게임만 비운다. 항목의 announce()가 토스트·로그·효과음을 낸다
+   */
+  function deferNotice(announce) {
+    ui.notices.push({ announce });
+  }
+  /**
+   * 업적 달성은 대기열의 한 자리(achIds)에 모아 토스트 1개로 합친다. 알리는 순간 달성 상태인 것만 남긴다
+   * (그사이 받았거나 이어받은 상태에서 달성이 아닌 업적에 '받으세요' 금지)
    */
   function deferAchieved(ids) {
-    ids.filter(id => !ui.pendingAch.includes(id)).forEach(id => ui.pendingAch.push(id));
+    if (!ids.length) return;
+    let slot = ui.notices.find(n => n.achIds);
+    if (!slot) {
+      slot = { achIds: [], announce: () => announceAchieved(slot.achIds.filter(id => A.achState(S, id) === C.ACH_REACHED)) };
+      ui.notices.push(slot);
+    }
+    ids.filter(id => !slot.achIds.includes(id)).forEach(id => slot.achIds.push(id));
   }
-  /** 활성·보이는 탭에서만 알린다. 그사이 받았거나 이어받은 상태에서 달성이 아닌 업적은 빼고(이미 받은 업적에 '받으세요' 금지) 토스트 1개로 합친다 */
-  function flushAchieved() {
+  /** 활성·보이는 탭에서만 대기열을 비우며 알린다. 멈춤·숨김이면 그대로 두고 복귀(resume)가 다시 부른다 */
+  function flushNotices() {
     if (isSuspended() || document.hidden) return;
-    const ids = ui.pendingAch.filter(id => A.achState(S, id) === C.ACH_REACHED);
-    ui.pendingAch = [];
-    announceAchieved(ids);
+    const due = ui.notices;
+    ui.notices = [];
+    due.forEach(n => n.announce());
   }
   function reject(reason, texts = V.REASON) {
     FX.toast(texts[reason] || '지금은 사용할 수 없습니다.', 'bad');
@@ -203,14 +220,14 @@
   }
   /**
    * +5 이상인데 특성이 없는 검에 무료 각인한다(m2-traits §5: 강화와 같은 rng를 쓴다). 반환: 새 각인 목록.
-   * 알림은 announceEngraved로 따로 띄운다(강화는 결과 연출이 끝난 뒤에 알린다)
+   * 알림은 announceEngraved로 따로 띄운다(강화·복귀는 deferEngraved로 대기열에 넣는다)
    */
   const engravePending = () => R.engravePending(S, rng);
   function announceEngraved(engraved) {
-    if (!engraved.length) return;
-    const msg = V.engraveToastText(engraved);
-    FX.toast(msg, 'special');
-    FX.log(msg, 'good');
+    if (engraved.length) announceSpecial(V.engraveToastText(engraved));
+  }
+  function deferEngraved(engraved) {
+    if (engraved.length) deferNotice(() => announceEngraved(engraved));
   }
   // 골드 사용처(특성 관리·기념비) 버튼의 data-act. 확인 키는 `${act}:${id}`(view.js sinkButtonHTML과 같음)
   const SINK_ACTS = ['traitRekind', 'traitTierUp', 'buyMonument'];
@@ -230,6 +247,7 @@
   function disarmSinks() {
     Object.keys(ui.armed).filter(key => SINK_ACTS.includes(key.split(':')[0])).forEach(key => { delete ui.armed[key]; });
   }
+  /** prevBest에서 지금 최고 단계까지 새로 열린 기능. 대기열에서 알리는 순간의 상태로 다시 거른다(이어받은 상태에서 열리지 않은 것은 빼기) */
   function announceUnlocks(prevBest) {
     const notices = UNLOCK_NOTICES.filter(n => prevBest < n.best && S.best >= n.best && !(n.licensed && R.fameValue(S, n.licensed) > 0));
     notices.forEach(n => FX.toast(n.msg, 'special'));
@@ -319,6 +337,23 @@
     (r.outcome === 'destroy' && r.from >= C.SKIP_KEEP_DESTROY_LV);
   const pickFx = r => (!S.settings.skipFx ? FX_FULL : isImportant(r) ? FX_SHORT : FX_NONE);
 
+  function announceAnvilBroke() {
+    FX.toast('모루가 파손되었습니다 (수리 필요)', 'bad');
+    sfx('anvilBreak');
+  }
+  /**
+   * 강화 결과 알림을 공개 순서대로 대기열에 넣는다: 숙련 → 각인 → 업적 → 모루 파손 → 소모품 소진 → 해금.
+   * 시도 시점에 넣으므로 연출 중 이어받기로 결과 공개가 없어져도 이어받은 경로가 알린다
+   */
+  function deferEnhanceNotices(r, engraved, prevBest) {
+    if (r.mastery) deferNotice(() => announceSpecial(V.masteryToastText(r.mastery)));
+    deferEngraved(engraved);
+    deferAchieved(syncAchievements(false));
+    if (r.anvilBroke) deferNotice(announceAnvilBroke);
+    if (r.ranOut.length) deferNotice(() => FX.toast(V.ranOutToastText(r.ranOut)));
+    if (S.best > prevBest) deferNotice(() => announceUnlocks(prevBest));
+  }
+
   async function enhance() {
     const startedAt = now();
     // 환생 확인 창이 열린 동안은 강화하지 않는다(V1: 창 뒤에서 busy·미리보기가 바뀌지 않게)
@@ -335,7 +370,7 @@
     // 결과·소모·각인은 여기서 확정·저장되고, 연출은 표시만 늦춘다 (새로고침해도 다시 굴릴 수 없음)
     const engraved = r.outcome === 'success' ? engravePending() : [];
     Q.refreshQuests(S, startedAt, rng);
-    deferAchieved(syncAchievements(false));   // 달성 알림은 결과 공개 뒤(연출 전에 성공·파괴가 드러나지 않게)
+    deferEnhanceNotices(r, engraved, prevBest);   // 결과 알림은 결과 공개 뒤(연출 전에 성공·파괴가 드러나지 않게)
     persist();
     const fx = pickFx(r);
     const outcome = OUTCOME_FX[r.outcome];
@@ -357,16 +392,7 @@
     if (!outcome.holdView) { ui.view = null; render(); }
     await outcome.play(r, fx, current);
     if (!current()) return;
-    if (r.mastery) {
-      const msg = V.masteryToastText(r.mastery);
-      FX.toast(msg, 'special');
-      FX.log(msg, 'good');
-    }
-    announceEngraved(engraved);
-    flushAchieved();
-    if (r.anvilBroke) { FX.toast('모루가 파손되었습니다 (수리 필요)', 'bad'); sfx('anvilBreak'); }
-    if (r.ranOut.length) FX.toast(V.ranOutToastText(r.ranOut));
-    announceUnlocks(prevBest);
+    flushNotices();
 
     ui.view = null;
     ui.busy = false;
@@ -491,7 +517,8 @@
   }
   /**
    * 수령 결과 처리. 성공하면 보상 토스트(message(r), 빈 문자열이면 생략) 뒤 플래그와 보상이 함께 들어간 상태를 즉시 저장한다(디바운스 없음).
-   * stale(단일 수령, 또는 claimAll 결과의 stale: true)은 settleStale로: 옛 날 세트를 저장하지 않는다
+   * stale(단일 수령 실패, 또는 일부를 지급한 claimAll 결과의 stale: true)은 settleStale로 넘긴다: 다른 탭의 새 날 세트를 이어받고,
+   * 옛 날 세트를 이유로는 저장하지 않는다(이어받지 못해 지급이 메모리에 남았거나 새 세트를 만들었을 때만 저장)
    */
   function settleClaim(r, message) {
     if (r.reason === 'stale' || (r.ok && r.stale)) return settleStale(r.ok ? message(r) : '');
@@ -517,7 +544,9 @@
     const t = now();
     const adopted = adoptStoredSave(t, false);
     const created = refreshDaily(t, false);   // 도착 알림 대신 아래 stale 문구
-    syncAchievements();
+    // 강화 연출 중이면 결과 공개 뒤에 enhance가 알린다. 이어받았으면 그 연출은 끝났으므로(busy 해제) 미뤄 둔 알림까지 지금 알린다(V9)
+    deferAchieved(syncAchievements(false));
+    if (!ui.busy) flushNotices();
     const keptPayout = !adopted && !!paidMsg;
     if (keptPayout) announceClaim(paidMsg);
     if (created || keptPayout) persist();
@@ -692,14 +721,14 @@
     resetEventMono();
     const adopted = adoptStoredSave(t, false);
     // 부팅·이어받기·복귀로 들어온 상태(옛 저장 포함)의 미각인 검. 오프라인 정산보다 먼저(정산 시점 구성, m2-traits §4)
-    announceEngraved(engravePending());
+    deferEngraved(engravePending());
     const off = I.settleOffline(S, t);
     if (off) ui.nextAutoAt = t + I.autoInterval(S);
     Q.refreshQuests(S, t, rng);
-    // 옛 저장을 처음 불러오면 여러 개가 한꺼번에 달성되므로 미뤄 둔 알림과 함께 토스트 1개로 합친다.
-    // 강화 연출 중(같은 상태로 숨김에서 복귀)이면 결과 공개 뒤 enhance가 알린다
+    // 옛 저장을 처음 불러오면 여러 개가 한꺼번에 달성되므로 미뤄 둔 업적 알림과 함께 토스트 1개로 합친다.
+    // 강화 연출 중(같은 상태로 숨김에서 복귀)이면 결과 공개 뒤 enhance가 대기열 전체를 알린다
     deferAchieved(syncAchievements(false));
-    if (!ui.busy) flushAchieved();
+    if (!ui.busy) flushNotices();
     refreshDaily(t, true);   // 오프라인이 아무리 길어도 새 세트는 1개(maxDay 단조)
     persist();
     render();
@@ -866,7 +895,7 @@
   function startNewGame() {
     const t = now();
     resetUiFor(SV.defaultState(t), t);
-    ui.pendingAch = [];   // 지운 진행의 업적 알림은 새 게임에서 알리지 않는다
+    ui.notices = [];   // 지운 진행의 미뤄 둔 알림은 새 게임에서 알리지 않는다
     $('#log').innerHTML = '';
     $('#settingsPop').hidden = true;
     persist({ newGame: true });   // 명성까지 지우는 유일한 길: 환생 미러도 기본값으로 낮춘다(REQ-037)

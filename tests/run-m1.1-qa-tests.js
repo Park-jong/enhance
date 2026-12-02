@@ -7,6 +7,7 @@ const assert = require('assert');
 const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
+const Game = require('./lib/load-game.js');
 
 const js = f => path.join(__dirname, '..', 'js', f);
 const C = require(js('constants.js'));
@@ -671,11 +672,8 @@ describe('AC11 save fields gauge / mastery', () => {
 describe('AC12 test page (forced success) never records progress', () => {
   /** Same load order as test.html, in an isolated VM context (real process config stays untouched) */
   function loadTestModeSG() {
-    const ctx = { console, Math, Date, JSON, Object, Array, Number, String, Set, Map, Error };
-    ctx.globalThis = ctx;
-    vm.createContext(ctx);
-    ['test-mode.js', 'constants.js', 'events.js', 'rules.js', 'forge.js', 'idle.js', 'quests.js', 'save.js', 'rebirth.js']
-      .forEach(f => vm.runInContext(fs.readFileSync(js(f), 'utf8'), ctx, { filename: f }));
+    const ctx = Game.newContext();
+    Game.loadScripts(ctx, Game.ruleScripts('test.html', { exclude: ['js/achievements.js'] }));
     return ctx.SG;
   }
   const T = loadTestModeSG();

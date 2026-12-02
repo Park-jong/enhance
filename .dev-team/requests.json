@@ -1634,7 +1634,7 @@
     "priority": "P3",
     "priorityReason": "두 탭을 동시에 쓰면서 연출 도중에만 생기는 드문 경우이고 알림 표시만 어긋남(상태·저장은 정상). 출시 후 백로그",
     "milestone": "1.0.0 이후",
-    "status": "open",
+    "status": "done",
     "createdAt": "2026-11-27",
     "history": [
       {
@@ -1642,6 +1642,17 @@
         "by": "메인 세션",
         "status": "open",
         "note": "우선순위 P3"
+      },
+      {
+        "at": "2026-12-02",
+        "by": "개발 팀장",
+        "status": "in_progress"
+      },
+      {
+        "at": "2026-12-02",
+        "by": "개발 팀장",
+        "status": "done",
+        "note": "js/main.js 알림 큐 통합(ui.notices, flushNotices). smoke-dom deferredNotices +26"
       }
     ]
   },
@@ -1655,7 +1666,7 @@
     "priority": "P3",
     "priorityReason": "다른 탭이 1~2초 연출 중에 날짜를 바꾸는 드문 경우이고 알림 표시만 어긋남. 출시 후 백로그",
     "milestone": "1.0.0 이후",
-    "status": "open",
+    "status": "done",
     "createdAt": "2026-11-27",
     "history": [
       {
@@ -1663,6 +1674,17 @@
         "by": "메인 세션",
         "status": "open",
         "note": "우선순위 P3"
+      },
+      {
+        "at": "2026-12-02",
+        "by": "개발 팀장",
+        "status": "in_progress"
+      },
+      {
+        "at": "2026-12-02",
+        "by": "개발 팀장",
+        "status": "done",
+        "note": "settleStale flush, settleClaim 주석, eventDurationText, 칭호 라벨 decoIc, payoutPreview 주석"
       }
     ]
   },
@@ -1745,7 +1767,7 @@
     "priority": "P2",
     "priorityReason": "가끔 실패하는 테스트는 실제 회귀를 가릴 수 있어 다음 작업 때 처리. 게임 동작에는 영향 확인 안 됨",
     "milestone": "디자인 개편 후속",
-    "status": "open",
+    "status": "done",
     "createdAt": "2026-12-02",
     "history": [
       {
@@ -1753,6 +1775,17 @@
         "by": "메인 세션",
         "status": "open",
         "note": "우선순위 P2"
+      },
+      {
+        "at": "2026-12-02",
+        "by": "개발 팀장",
+        "status": "in_progress"
+      },
+      {
+        "at": "2026-12-02",
+        "by": "개발 팀장",
+        "status": "done",
+        "note": "실제 원인은 js/view.js 칩 시계가 매초 innerHTML 교체해 클릭 유실. renderChipContent로 수정, browser-strip 회귀 검사 추가"
       }
     ]
   }

@@ -4,18 +4,16 @@
 'use strict';
 const E = require('./lib/engine.js');
 const P = require('./lib/profiles.js');
-const M = require('./lib/mechanics.js');
 const { summarize, row, HEADER, fmtN, pct } = require('./lib/report.js');
 
 const runs = +process.argv[2] || 2000;
 const lightRuns = +process.argv[3] || 300;
 const seed = +process.argv[4] || 20261118;
-const none = M.combine([]);
 const CAP_H = 150;          // active-hour cap per player (P-Light never finishes)
 
 function block(label, profile, timeModel, n, capH) {
   const t = Date.now();
-  const res = E.runMany(profile, none, timeModel, n, seed, capH);
+  const res = E.runMany(profile, E.NO_HOOKS, timeModel, n, seed, capH);
   E.MILESTONES.forEach(m => console.log(row(label, summarize(res, m))));
   const s = summarize(res, 20);
   console.log(`   used/+20 (mean of finishers): bless ${fmtN(s.bless)} protect ${fmtN(s.protect)} keepdown ${fmtN(s.keepdown)} sure ${fmtN(s.sure)}; late(+15~19) attempts med ${fmtN(s.lateAtt)}  [${n} runs, ${((Date.now() - t) / 1000).toFixed(1)}s]`);

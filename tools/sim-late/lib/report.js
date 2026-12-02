@@ -13,11 +13,10 @@ function summarize(results, m) {
     hMed: median(pick(x => x.h)), hP90: p90(pick(x => x.h)),
     dMed: median(pick(x => x.days)), dP90: p90(pick(x => x.days)),
     huntFrac: avg(x => x.huntFrac), destroys: median(pick(x => x.destroys)),
-    lateAtt: median(pick(x => x.lateAttempts)), forced: avg(x => x.forced), fused: avg(x => x.fused),
+    lateAtt: median(pick(x => x.lateAttempts)),
     bless: avg(x => x.used.bless), protect: avg(x => x.used.protect), keepdown: avg(x => x.used.keepdown),
-    sure: avg(x => x.used.sure), sure2: avg(x => x.used.sure2),
+    sure: avg(x => x.used.sure),
     att19Med: median(pick(x => x.att19)), att19P90: p90(pick(x => x.att19)),
-    viaForced: hit.length ? hit.filter(x => x.ms[m].via === 'forced').length / hit.length : NaN,
   };
 }
 

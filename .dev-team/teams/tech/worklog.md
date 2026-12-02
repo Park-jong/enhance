@@ -262,3 +262,10 @@
 - 산출물: css/style.css, tests/smoke-dom.js (미커밋)
 - 결정 사항: .gold·.buy는 var(--num), var(--kr)가 Chrome에서 Hangul을 generic sans-serif로 보내므로 --num-face/--num-kr 변수로 분리. 사냥 쿨다운은 하단 3px 금색 바(3.45:1). kbd 6.40:1. .strip 상단 패딩 4px + 음수 마진으로 카드 위치 유지. smoke 794, browser-strip 1507 통과.
 - 남은 문제: .mastery-list :first-child 보조 항목은 2열 격자라 생략. #log li.gold가 .gold의 flex·18px를 받음(기존 동작). V10 예방 규칙의 글꼴 예시 수정 필요(QA에 요청).
+
+## 2026-12-02 — 감사 지적 1~6 수정 (테스트 게이트·공유 로더·알림 큐·서버·sim 정리)
+- 지시: 디렉터 / 관련 단계: 1.2.0 후속 / 처리한 요청: REQ-051, REQ-052, REQ-056
+- 참여 팀원: tools-engineer, client-programmer
+- 산출물: tools/test-all.js, tools/hooks/pre-push(core.hooksPath 설정), tools/README.md, .gitattributes, tests/lib/load-game.js, js/main.js(ui.notices 큐), js/view.js(renderChipContent), tests/smoke-dom.js(+26), tests/browser-strip.js(+2), tools/serve.js, tools/sim-late 정리(candidates/mechanics/cases/probe-smith-farm 삭제, selfcheck 7건)
+- 결정 사항: REQ-056은 레이아웃 경합이 아니라 칩 시계의 매초 innerHTML 교체로 클릭이 유실되는 실제 버그라 view.js를 고침. 소모품 소진 토스트도 큐에 포함. takeOver/adopt 때 숙련·각인·파손 알림은 이제 버리지 않고 알림.
+- 남은 문제: TODO.md "selfcheck 19"→7 갱신 필요, docs/design/m2-events.md:285·:483 서술 갱신 필요(디자인 팀)

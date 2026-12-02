@@ -18,7 +18,7 @@
   'use strict';
 
   // 화면(설정 팝오버)에 보이는 게임 버전. 루트 VERSION 파일과 같아야 한다(tests/run-tests.js가 비교)
-  const VERSION = '1.2.0';
+  const VERSION = '1.2.1';
 
   // ---------------------------------------------------------------- M0
   const MAX = 20;

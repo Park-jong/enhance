@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const Game = require('./lib/load-game.js');
 const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..');
@@ -117,10 +118,8 @@ function makeEnv(initialStorage, opts = {}) {
   // opts.extensions: main.js 확장 지점(SG.extensions)에 미리 넣을 함수 — 테스트가 컨트롤러 API(state/commit)를 잡는다
   if (opts.extensions) ctx.SG = { extensions: opts.extensions };
   vm.createContext(ctx);
-  const html = fs.readFileSync(path.join(ROOT, opts.page || 'index.html'), 'utf8');
-  const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1])
-    .filter(src => !(opts.withoutAssets && src.startsWith('assets/')));
-  scripts.forEach(src => vm.runInContext(fs.readFileSync(path.join(ROOT, src), 'utf8'), ctx, { filename: src }));
+  const scripts = Game.scripts(opts.page || 'index.html', opts.withoutAssets ? { dir: 'js' } : {});
+  Game.loadScripts(ctx, scripts);
   return { ctx, byId, docListeners, winListeners, store, failKeys, tick: () => timers.forEach(f => f()), scripts, runTimer, runAllTimers };
 }
 
@@ -158,7 +157,7 @@ async function main() {
 
   // 1) 새 게임: 로드·렌더·저장
   let env = makeEnv({});
-  ok(env.scripts.length === 18, 'all scripts loaded');
+  ok(env.scripts.length === Game.scripts('index.html').length,'all scripts loaded');
   ok(!!env.ctx.M1_ICONS && !!env.ctx.M2_ICONS && !!env.ctx.M1_SFX_PLAY, 'content assets loaded');
   ok(env.byId['#tabbar']._html.includes('<svg'), 'content SVG icons used in tabs');
   ok(saved(env).v === 2, 'v2 saved on start');
@@ -448,6 +447,8 @@ async function main() {
   await recordsUi(ok);
   // 7b-5b) REQ-042: 미룬 업적 달성 알림(멈춤·숨김·이어받기·연출 중 받기·새 게임)
   await deferredAchToast(ok);
+  // 7b-5c) REQ-051·052: 강화 결과 알림 전부(숙련·각인·업적·모루 파손·해금)가 같은 대기열(멈춤·숨김·새 게임·stale 이어받기)
+  await deferredNotices(ok);
   // 7b-6) 7-1 F13: 시간 이벤트 틱 배선(단조 시계·숨김·멈춘 탭·즉시 저장·catch-up 무보너스)
   await eventsWiring(ok);
   // 7b-7) 7-2 F13 화면: 칩·팝오버(열고 닫기)·시작/종료 토스트·효과 표시·이벤트 덕 성공 로그·테스트 페이지 조작
@@ -987,6 +988,139 @@ async function deferredAchToast(ok) {
   scanRendered();
 }
 
+/**
+ * REQ-051·REQ-052 (V9): 강화 결과 알림(숙련·각인·업적·모루 파손·해금)은 하나의 대기열로 결과 공개 뒤에, 멈춘 탭·숨긴 탭에서는 복귀 때 종류마다 1번 알린다.
+ * 새 게임은 대기열을 비우고, stale 수령이 다른 탭 저장을 이어받으면(연출 끝남) 그 자리에서 알린다. 굴림 0 고정(V6: 성공·각인 굴림), 연출은 manualTimers
+ */
+async function deferredNotices(ok) {
+  const { KEY, HOUR, D, dayStart, loadWith, save, setOf } = F12;
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const clk = { t: dayStart(D) + 5 * HOUR };
+  // +4 → +5: 각인 + 대장간·자동 사냥 해금 + 첫 단련(tries_1)
+  const low = save({ gold: 1e6, best: 4 });
+  low.swords = [{ id: 1, lv: 4, prot: 2, pity: 0, trait: null }];
+  low.stats.tries = 99;
+  // +16 → +17: 숙련 기록 + 마지막 내구도 모루 파손 + 축복 주문서 소진 + 첫 단련. 이미 각인된 검(부팅 각인 없음), 오늘 일일 세트(stale 수령용)
+  const high = save({ gold: 1e9, best: 16, daily: setOf(D, false) });
+  high.swords = [{ id: 1, lv: 16, prot: 2, pity: 0, trait: { k: 'hunt', t: 1 } }];   // 모루 가호 특성은 굴림 0에서 내구도를 지킨다
+  high.anvils = [{ id: 1, g: 3, dura: 1 }]; high.anvilEq = 1; high.nextAnvilId = 2;
+  high.use.anvil = true;
+  high.inv.bless = 1; high.use.bless = true;   // 마지막 축복 주문서: 소진 알림
+  high.stats.tries = 99;
+  const KINDS = {
+    mastery: t => t === `${C.ICONS.mastery} +16 숙련! 이후 +16 강화 성공률 +3%p`,
+    anvilBroke: t => t === '모루가 파손되었습니다 (수리 필요)',
+    ranOut: t => t.endsWith('을(를) 다 써서 사용을 껐습니다.'),
+    engrave: t => t.startsWith('검에 각인: '),
+    unlockForge: t => t.includes('대장간이 열렸습니다!'),
+    unlockAuto: t => t.includes('자동 사냥이 해금되었습니다!'),
+    achievement: t => /^업적 (달성: |\d+개 달성$)/.test(t),   // 여러 개면 토스트 1개로 합친 문구
+  };
+  const FIXTURES = [
+    { name: '+4→+5', save: low, kinds: ['engrave', 'unlockForge', 'unlockAuto', 'achievement'] },
+    { name: '+16→+17', save: high, kinds: ['mastery', 'anvilBroke', 'ranOut', 'achievement'] },
+  ];
+  const boot = fx => {
+    const env = loadWith({ [KEY]: JSON.stringify(fx.save) }, { now: () => clk.t, manualTimers: true });
+    env.bootToasts = env.byId['#toasts'] ? env.byId['#toasts'].children.length : 0;   // 부팅 알림(이미 달성한 업적 등)은 세지 않는다
+    return env;
+  };
+  const newToasts = env => (env.byId['#toasts'] ? texts(env.byId['#toasts']).slice(env.bootToasts) : []);
+  /** 종류별 새 토스트 수 */
+  const counts = (env, fx) => fx.kinds.map(k => newToasts(env).filter(KINDS[k]).length);
+  const allAre = (env, fx, n) => counts(env, fx).every(c => c === n);
+  const detail = (env, fx) => `${fx.kinds.join(',')}=${counts(env, fx).join(',')} | ${newToasts(env).join(' | ')}`;
+  const enhance = env => { env.byId['#btnEnhance'].listeners.click[0](); };
+  const takeOver = env => env.byId['#btnTakeover'].listeners.click[0]();
+  const reset = env => env.byId['#btnReset'].listeners.click[0]();
+
+  for (const fx of FIXTURES) {
+    const tag = `(${fx.name})`;
+    // 결과 공개 전에는 아무 결과 알림도 없고, 공개 때 종류마다 1번
+    let env = boot(fx);
+    enhance(env);
+    ok(allAre(env, fx, 0), `REQ-051 ${tag}: no result notice before the reveal: ${detail(env, fx)}`);
+    await env.runAllTimers();
+    ok(allAre(env, fx, 1), `REQ-051 ${tag}: each result notice once at the reveal: ${detail(env, fx)}`);
+
+    // 연출 중 다른 탭 때문에 멈춤 → 잠금 화면 뒤에서는 없음 → 이어받으면 1번, 그 뒤 반복 없음
+    env = boot(fx);
+    enhance(env);
+    fire(env, 'storage', { key: KEY });
+    await env.runAllTimers();
+    ok(isLocked(env) && allAre(env, fx, 0), `REQ-051 ${tag}: a tab locked mid-animation shows no result notice behind the lock: ${detail(env, fx)}`);
+    takeOver(env);
+    ok(!isLocked(env) && allAre(env, fx, 1), `REQ-051 ${tag}: taking the tab back shows each held notice once: ${detail(env, fx)}`);
+    await env.runAllTimers();
+    env.tick();
+    ok(allAre(env, fx, 1), `REQ-051 ${tag}: no repeat after the take over: ${detail(env, fx)}`);
+
+    // 연출 도중 이어받기(이 시도의 공개는 사라짐): 대기열은 남아 이어받을 때 1번
+    env = boot(fx);
+    enhance(env);
+    fire(env, 'storage', { key: KEY });
+    takeOver(env);
+    await env.runAllTimers();
+    ok(allAre(env, fx, 1), `REQ-051 ${tag}: a take over before the reveal still shows each notice once: ${detail(env, fx)}`);
+
+    // 결과 공개 때 숨김 → 없음 → 보이면 1번
+    env = boot(fx);
+    enhance(env);
+    setVisible(env, false);
+    await env.runAllTimers();
+    ok(allAre(env, fx, 0), `REQ-051 ${tag}: a hidden tab shows no result notice at the reveal: ${detail(env, fx)}`);
+    setVisible(env, true);
+    ok(allAre(env, fx, 1), `REQ-051 ${tag}: becoming visible shows each held notice once: ${detail(env, fx)}`);
+    setVisible(env, false);
+    setVisible(env, true);
+    ok(allAre(env, fx, 1), `REQ-051 ${tag}: a second return shows nothing again: ${detail(env, fx)}`);
+
+    // 새 게임: 숨김으로 보관 중이든 연출 중이든 지운 진행의 알림은 나오지 않는다
+    env = boot(fx);
+    enhance(env);
+    setVisible(env, false);
+    await env.runAllTimers();
+    reset(env);
+    setVisible(env, true);
+    ok(allAre(env, fx, 0) && saved(env).stats.tries === 0, `REQ-051 ${tag}: new game drops the held notices: ${detail(env, fx)}`);
+    env = boot(fx);
+    enhance(env);
+    reset(env);
+    await env.runAllTimers();
+    setVisible(env, false);
+    setVisible(env, true);
+    ok(allAre(env, fx, 0) && saved(env).stats.tries === 0, `REQ-051 ${tag}: new game mid-animation shows no notice afterwards: ${detail(env, fx)}`);
+  }
+
+  // REQ-052: 연출 중 일일 수령이 stale(다른 탭이 새 날 세트로 교체)이면 settleStale이 처리한다
+  const high16 = FIXTURES[1];
+  const staleStored = (env, newer) => {
+    const other = JSON.parse(env.store[KEY]);
+    other.daily = setOf(D + 1, false);
+    other.idle.lastSeen += newer ? 60 * 1000 : -60 * 1000;
+    env.store[KEY] = JSON.stringify(other);
+  };
+  const staleToast = env => newToasts(env).includes(env.ctx.SG.view.CLAIM_REASON.stale);
+  // 더 최근 저장을 이어받으면 연출이 끝나므로(busy 해제) 미뤄 둔 알림을 그 자리에서 1번 알린다
+  let env = boot(high16);
+  enhance(env);
+  staleStored(env, true);
+  click(env, 'claimDaily', '0');
+  ok(saved(env).daily.maxDay === D + 1 && staleToast(env) && allAre(env, high16, 1),
+    `REQ-052: a stale claim that adopts the other tab's save flushes the held notices at once: ${detail(env, high16)}`);
+  await env.runAllTimers();
+  ok(allAre(env, high16, 1), `REQ-052: the abandoned animation adds no second notice after the stale adopt: ${detail(env, high16)}`);
+  // 이어받지 않으면(저장소 쪽이 더 오래됨) 연출은 계속되므로 결과 공개 전에는 알리지 않고 공개 때 1번
+  env = boot(high16);
+  enhance(env);
+  staleStored(env, false);
+  click(env, 'claimDaily', '0');
+  ok(staleToast(env) && allAre(env, high16, 0), `REQ-052: a stale claim without adopting shows no result notice before the reveal: ${detail(env, high16)}`);
+  await env.runAllTimers();
+  ok(allAre(env, high16, 1), `REQ-052: ...and each notice once at the reveal: ${detail(env, high16)}`);
+  scanRendered();
+}
+
 /** 태그를 지운 화면 글자(공백 정리) */
 const plain = html => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
@@ -1509,7 +1643,12 @@ async function eventsUi(ok) {
   const chip = env => env.byId['#eventChip'];
   const pop = env => env.byId['#eventPop'];
   const chipShown = env => !env.byId['#eventWrap'].hidden && !chip(env).hidden;
-  const chipText = env => plain(chip(env)._html);
+  // 칩 시계는 처음 그린 뒤 .ev-clock 글자만 바뀐다(REQ-056). 스텁은 innerHTML을 해석하지 않으므로 같은 이벤트 동안은 그 글자를 읽는다
+  const chipText = env => {
+    const clockEl = chip(env)._q['.ev-clock'];
+    const text = plain(chip(env)._html);
+    return clockEl && clockEl.textContent ? text.replace(/\d+:\d\d$/, clockEl.textContent) : text;
+  };
   const evIcon = (env, id) => `<span class="ic">${env.ctx.M2_ICONS['event_' + id]}</span>`;
   const popOpen = env => !pop(env).hidden;
   /** 문서 클릭: inside가 '.event-wrap'이면 칩·팝오버 안쪽 클릭, null이면 바깥 빈 곳 클릭 */
@@ -2346,7 +2485,7 @@ const REAL_KEYS = ['sword-enhance-v2', 'sword-enhance-v1', 'sword-enhance-v2-cor
 // 잠금 화면 스텁은 탭 가드가 시작할 때 만들고 숨긴다
 const isLocked = env => !!env.byId['#tabLock'] && env.byId['#tabLock'].hidden === false;
 const savedTest = env => JSON.parse(env.store[TEST_KEY]);
-const scriptList = page => [...fs.readFileSync(path.join(ROOT, page), 'utf8').matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+const scriptList = page => Game.scripts(page);
 const elementIds = page => [...fs.readFileSync(path.join(ROOT, page), 'utf8').matchAll(/id="([^"]+)"/g)].map(m => m[1]);
 
 async function testPage(ok) {
@@ -2370,7 +2509,7 @@ async function testPage(ok) {
   const realUntouched = env => REAL_KEYS.every(k => env.store[k] === realStore[k]);
 
   let env = makeEnv(realStore, { page: 'test.html' });
-  ok(env.scripts.length === 20, 'test page loads all scripts');
+  ok(env.scripts.length === Game.scripts('test.html').length, 'test page loads all scripts');
   ok(env.ctx.SG.C.SAVE_KEY === TEST_KEY && env.ctx.SG.config.forceSuccess === true, 'test config applied');
   ok(savedTest(env).gold === 300 && savedTest(env).swords[0].lv === 0, 'test page starts its own new game (no v1 migration, no real save)');
   ok(realUntouched(env), 'real v2 / v1 / corrupt-backup keys untouched on test page start');
@@ -3188,7 +3327,7 @@ async function saveSafety(ok) {
   // 테스트 페이지: 조작판(commit/newGame) 경로도 보호 모드에서 테스트 저장 키에 쓰지 않는다
   {
     const env = makeEnv({ [TEST_KEY]: RAW }, { page: 'test.html', failKeys: [TEST_KEY + '-corrupt'] });
-    ok(env.scripts.length === 20 && bannerShown(env), 'test page: protected mode on a corrupt test save whose backup fails');
+    ok(env.scripts.length === Game.scripts('test.html').length && bannerShown(env), 'test page: protected mode on a corrupt test save whose backup fails');
     click(env, 'testGold');
     click(env, 'testToggleForce');
     click(env, 'testReset');
@@ -3417,8 +3556,8 @@ async function m2IconsUi(ok) {
   ok(env.byId['#monumentBadge']._html === `${C.ICONS.monument} +14` && env.byId['#titleBadge']._html === `${hiddenEmoji('title')} 「견습 대장장이」`
     && env.byId['#recordsTitle']._html === env.byId['#titleBadge']._html, '9-2 fallback: monument / title badges show emoji (title emoji aria-hidden, REQ-049)');
   const achs = env.byId['#achSection']._html;
-  ok(achs.includes(`<h2>${hiddenEmoji('achievement')} 업적 `) && achs.includes(`<span class="muted">${C.ICONS.title} 칭호</span>`),
-    '9-2 fallback: achievements heading (aria-hidden emoji, REQ-049) and title picker label');
+  ok(achs.includes(`<h2>${hiddenEmoji('achievement')} 업적 `) && achs.includes(`<span class="muted">${hiddenEmoji('title')} 칭호</span>`),
+    '9-2 fallback: achievements heading and title picker label (both aria-hidden emoji, REQ-049·REQ-052)');
   [env.byId['#strip'], env.byId['#eventChip'], env.byId['#gaugeLine'], env.byId['#masteryList'], env.byId['#monumentBadge'], env.byId['#titleBadge'], env.byId['#achSection']]
     .forEach(el => ok(!el._html.includes('<span class="ic">'), `9-2 fallback: no SVG icon markup in ${el.sel}`));   // 보관함의 검 그림 SVG는 아이콘이 아니다
   await enhance(env);

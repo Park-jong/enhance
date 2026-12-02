@@ -4,6 +4,7 @@ const assert = require('assert');
 const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
+const Game = require('./lib/load-game.js');
 
 const js = f => path.join(__dirname, '..', 'js', f);
 const C = require(js('constants.js'));
@@ -1161,11 +1162,8 @@ describe('fix round 2: tray cap note when bless and anvil are both capped', () =
 // ============================================================ 테스트 페이지 설정 (test.html: js/test-mode.js)
 /** test.html과 같은 순서로 테스트 설정 + 규칙 모듈을 새 VM 문맥에 올린다(이 프로세스의 실제 설정과 분리) */
 function loadTestModeSG() {
-  const ctx = { console, Math, Date, JSON, Object, Array, Number, String, Set, Map, Error };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  ['test-mode.js', 'constants.js', 'events.js', 'rules.js', 'forge.js', 'idle.js', 'quests.js', 'save.js', 'rebirth.js']
-    .forEach(f => vm.runInContext(fs.readFileSync(js(f), 'utf8'), ctx, { filename: f }));
+  const ctx = Game.newContext();
+  Game.loadScripts(ctx, Game.ruleScripts('test.html', { exclude: ['js/achievements.js'] }));
   return ctx.SG;
 }
 /** getItem 호출 키까지 기록하는 메모리 저장소 */
@@ -3678,14 +3676,11 @@ describe('F12 6-B screen helpers: countdown, reward previews, display state', ()
 
 /** constants.js 원문을 patch로 바꿔 새 VM 문맥에 올리고, mutate(C) 뒤 나머지 규칙 모듈을 올린다. 던진 오류 메시지(없으면 null) */
 function loadError(patch, mutate) {
-  const ctx = { console, Math, Date, JSON, Object, Array, Number, String, Set, Map, Error };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
+  const ctx = Game.newContext();
   try {
-    vm.runInContext(patch(fs.readFileSync(js('constants.js'), 'utf8')), ctx, { filename: 'constants.js' });
+    Game.loadScripts(ctx, ['js/constants.js'], { patch: { 'js/constants.js': patch } });
     mutate(ctx.SG.C);
-    ['events.js', 'rules.js', 'forge.js', 'idle.js', 'quests.js', 'save.js', 'rebirth.js', 'achievements.js']
-      .forEach(f => vm.runInContext(fs.readFileSync(js(f), 'utf8'), ctx, { filename: f }));
+    Game.loadScripts(ctx, Game.ruleScripts('index.html', { exclude: ['js/constants.js'] }));
     return null;
   } catch (e) {
     return e.message;
@@ -4500,7 +4495,7 @@ describe('7-2 toast and log texts (§9, AC 34)', () => {
     assert.strictEqual(V.eventEndText('luck'), '이벤트 종료: 행운의 시간');
     C.EVENT_IDS.forEach(id => {
       const d = C.EVENTS[id];
-      assert.strictEqual(V.eventStartText(id), `${d.icon} 이벤트 시작: ${d.name} — ${d.durationSec / 60}분간 ${d.desc}`, id);
+      assert.strictEqual(V.eventStartText(id), `${d.icon} 이벤트 시작: ${d.name} — ${V.eventDurationText(d.durationSec)}간 ${d.desc}`, id);
       assert.strictEqual(V.eventEndText(id), `이벤트 종료: ${d.name}`, id);
       assert.ok(!/undefined|NaN/.test(V.eventStartText(id) + V.eventEndText(id)), id);
     });
@@ -4851,12 +4846,9 @@ describe('F11 rebirth: every save field reset/kept per the §8 table (AC 10~13, 
 
 /** test.html 순서로 constants.js 원문을 patch해 새 VM 문맥에 규칙 모듈과 rebirth.js를 올린다 */
 function loadPatchedRebirthSG(patch) {
-  const ctx = { console, Math, Date, JSON, Object, Array, Number, String, Set, Map, Error };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(patch(fs.readFileSync(js('constants.js'), 'utf8')), ctx, { filename: 'constants.js' });
-  ['events.js', 'rules.js', 'forge.js', 'idle.js', 'quests.js', 'save.js', 'rebirth.js']
-    .forEach(f => vm.runInContext(fs.readFileSync(js(f), 'utf8'), ctx, { filename: f }));
+  const ctx = Game.newContext();
+  Game.loadScripts(ctx, ['js/constants.js'], { patch: { 'js/constants.js': patch } });
+  Game.loadScripts(ctx, Game.ruleScripts('index.html', { exclude: ['js/constants.js', 'js/achievements.js'] }));
   return ctx.SG;
 }
 
@@ -5798,13 +5790,10 @@ describe('REQ-050 game version', () => {
 
 /** constants.js를 바꿔(patch) 불러온 뒤 C를 고치고(mutate) 화면까지 불러온 새 SG. 오류는 그대로 던진다 */
 function loadWithView(patch, mutate) {
-  const ctx = { console, Math, Date, JSON, Object, Array, Number, String, Set, Map, Error };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(patch(fs.readFileSync(js('constants.js'), 'utf8')), ctx, { filename: 'constants.js' });
+  const ctx = Game.newContext();
+  Game.loadScripts(ctx, ['js/constants.js'], { patch: { 'js/constants.js': patch } });
   mutate(ctx.SG.C);
-  ['events.js', 'rules.js', 'forge.js', 'idle.js', 'quests.js', 'save.js', 'rebirth.js', 'achievements.js', 'fx.js', 'view.js']
-    .forEach(f => vm.runInContext(fs.readFileSync(js(f), 'utf8'), ctx, { filename: f }));
+  Game.loadScripts(ctx, [...Game.ruleScripts('index.html', { exclude: ['js/constants.js'] }), 'js/fx.js', 'js/view.js']);
   return ctx.SG;
 }
 
