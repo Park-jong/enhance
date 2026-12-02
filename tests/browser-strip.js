@@ -22,6 +22,8 @@
  *      설정 팝오버가 버전 줄(v + C.VERSION)을 포함해 320·360·400·1280px 화면 안에 열린다. 버전 줄 검사는 (i)의 설정 팝오버 검사에도 들어간다
  *  (o) 환생 보강(m2-rebirth §15.3): 가장 긴 결과 분해 줄(+19, 파괴·하락 저항 최대, 축복·모루·보정·숙련·행운의 시간)이 320·360·390·720·721·1280px에서
  *      카드 밖으로 넘치거나 조각끼리·이웃 줄(확률 내역·보정·안내)과 겹치지 않고, 조각이 줄 중간에서 끊기지 않는다. 같은 시드로 (d)의 5탭 높이 검사(1280x800·1280x600)
+ *  (p) 가장 긴 환생 확인 창(미수령 보상 경고 포함)과 오프라인 보상 창이 1280x800·1280x600·360x640 뷰포트 안에 있고, 환생 창은 스크롤 없이
+ *      취소(첫 포커스)·확인 버튼이 보이며 맨 아래로 스크롤해도 보인다. 크기마다 창 높이 / 뷰포트 높이를 출력한다. (j)의 확인 창 검사도 같은 버튼 가시성을 본다
  *  (g) index.html·test.html 모두 콘솔 오류·예외 없이 열린다
  * 실행: node tests/browser-strip.js  (브라우저 경로 직접 지정: BROWSER_PATH=...)
  * Chrome/Edge가 없으면 "SKIP: no Chrome/Edge"를 출력하고 0으로 끝난다. 외부 패키지 없음(Node 22 전역 WebSocket·fetch).
@@ -792,7 +794,11 @@ const REBIRTH_MEASURE = `(() => {
   };
 })()`;
 
-/** 열린 확인 창: 창이 화면 안(안에서 스크롤 허용)·가로 넘침 없음·내용 겹침 없음, 마지막 줄의 버튼이 스크롤로 닿는지 */
+/**
+ * 열린 확인 창: 창이 화면 안(안에서 스크롤 허용)·가로 넘침 없음·내용 겹침 없음.
+ * 버튼 줄은 창 아래에 붙어(sticky) 있으므로 스크롤하지 않은 처음 상태에서 두 버튼이 화면·창 안에 보이고 가려지지 않아야 하며(btnsVisible),
+ * 맨 아래로 스크롤해도 보이고(btnsReachable), 그때 버튼 줄이 내용 줄을 덮지 않는다(footOverlaps)
+ */
 const REBIRTH_MODAL_MEASURE = `(() => {
   const rect = el => el.getBoundingClientRect();
   const vw = document.documentElement.clientWidth, vh = window.innerHeight;
@@ -801,23 +807,37 @@ const REBIRTH_MODAL_MEASURE = `(() => {
   if (!sheet) return { sheet: false };
   const sr = rect(sheet);
   const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > ${REBIRTH_EDGE_PX} && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > ${REBIRTH_EDGE_PX};
-  const kids = [...sheet.querySelectorAll('h3, h4, p, dl > div, .rb-btns > *')].filter(el => el.offsetWidth > 0);
+  const label = el => el.className || el.tagName;
+  // 내용 줄끼리·버튼끼리 겹침(스크롤 위치와 무관). 붙은 버튼 줄이 스크롤 중인 내용 위에 뜨는 것은 의도이므로 맨 아래에서 따로 본다
+  const content = [...sheet.querySelectorAll('h3, h4, p, dl > div')].filter(el => el.offsetWidth > 0);
+  const btnEls = [...sheet.querySelectorAll('.rb-btns button')];
   const overlaps = [];
-  kids.forEach((a, i) => kids.slice(i + 1).forEach(b => { if (hit(rect(a), rect(b))) overlaps.push((a.className || a.tagName) + '/' + (b.className || b.tagName)); }));
+  [content, btnEls].forEach(g => g.forEach((a, i) => g.slice(i + 1).forEach(b => { if (hit(rect(a), rect(b))) overlaps.push(label(a) + '/' + label(b)); })));
   [...sheet.querySelectorAll('dl > div')].map(d => [...d.children].filter(c => c.offsetWidth > 0))
     .forEach(pair => { if (pair.length === 2 && hit(rect(pair[0]), rect(pair[1]))) overlaps.push('dt/dd:' + pair[0].textContent); });
   const scrolls = sheet.scrollHeight > sheet.clientHeight + ${REBIRTH_EDGE_PX};
   const oy = getComputedStyle(sheet).overflowY;
+  const inBox = (r, box) => r.top >= box.top - ${REBIRTH_EDGE_PX} && r.bottom <= box.bottom + ${REBIRTH_EDGE_PX} && r.left >= box.left - ${REBIRTH_EDGE_PX} && r.right <= box.right + ${REBIRTH_EDGE_PX};
+  const viewBox = { top: 0, left: 0, bottom: vh, right: vw };
+  // 화면·창 안에 있고 가운데 점을 누르면 그 버튼이 눌린다(다른 요소에 가려지지 않음)
+  const shown = b => { const r = rect(b); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return inBox(r, viewBox) && inBox(r, sr) && !!top && b.contains(top); };
+  sheet.scrollTop = 0;
+  const btnsVisible = btnEls.length === 2 && btnEls.every(shown);
+  const btnsAtOpen = btnEls.map(b => Math.round(rect(b).top) + '..' + Math.round(rect(b).bottom));
   sheet.scrollTop = sheet.scrollHeight;
-  const btns = [...sheet.querySelectorAll('.rb-btns button')].map(b => rect(b));
-  const btnsReachable = btns.length === 2 && btns.every(r => r.top >= -${REBIRTH_EDGE_PX} && r.bottom <= vh + ${REBIRTH_EDGE_PX} && r.left >= -${REBIRTH_EDGE_PX} && r.right <= vw + ${REBIRTH_EDGE_PX});
+  const btnsReachable = btnEls.length === 2 && btnEls.every(shown);
+  const foot = sheet.querySelector('.rb-btns');
+  const footOverlaps = foot ? content.filter(el => hit(rect(el), rect(foot))).map(label) : ['no .rb-btns'];
   sheet.scrollTop = 0;
   const overflowX = [...sheet.querySelectorAll('*')].filter(el => el.offsetWidth > 0 && (rect(el).left < sr.left - ${REBIRTH_EDGE_PX} || rect(el).right > sr.right + ${REBIRTH_EDGE_PX}))
     .map(el => (el.className || el.tagName) + ':' + Math.round(rect(el).left) + '..' + Math.round(rect(el).right));
   return {
     sheet: true, kind: modal.dataset.kind, vw, vh, sr: { l: sr.left, r: sr.right, t: sr.top, b: sr.bottom },
     inside: sr.left >= -${REBIRTH_EDGE_PX} && sr.right <= vw + ${REBIRTH_EDGE_PX} && sr.top >= -${REBIRTH_EDGE_PX} && sr.bottom <= vh + ${REBIRTH_EDGE_PX},
-    scrolls, oy, btnsReachable, overlaps, overflowX, sheetScrollX: sheet.scrollWidth - sheet.clientWidth,
+    sheetH: Math.round(sr.height), scrollH: sheet.scrollHeight, clientH: sheet.clientHeight, btnsAtOpen,
+    focus: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.act || null : null,
+    scrolls, oy, btnsVisible, btnsReachable, footOverlaps, overlaps, overflowX, sheetScrollX: sheet.scrollWidth - sheet.clientWidth,
     docScroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), docClient: vw,
     hasParts: ['.rb-list', '.rb-gold', '.rb-lost', '.rb-btns'].every(s => !!sheet.querySelector(s)), warn: !!sheet.querySelector('.rb-warn'),
   };
@@ -840,7 +860,10 @@ async function rebirthModalAt(cdp, page, label) {
   const detail = JSON.stringify(m);
   check(`${label} modal has kind rebirth with list, gold, lost and buttons`, m.sheet && m.kind === 'rebirth' && m.hasParts, detail);
   check(`${label} modal sheet is fully inside the viewport (scrolls inside if tall)`, m.inside && (!m.scrolls || m.oy === 'auto' || m.oy === 'scroll'), detail);
+  check(`${label} modal shows the unclaimed-rewards warning (longest sheet)`, m.warn, detail);
+  check(`${label} modal buttons are visible without scrolling (inside viewport and sheet, not covered)`, m.btnsVisible, detail);
   check(`${label} modal buttons are reachable inside the viewport`, m.btnsReachable, detail);
+  check(`${label} scrolled to the end, the button row covers no content line`, m.footOverlaps.length === 0, detail);
   check(`${label} modal has no horizontal overflow (document, sheet, children)`,
     m.docScroll <= m.docClient + REBIRTH_EDGE_PX && m.sheetScrollX <= REBIRTH_EDGE_PX && m.overflowX.length === 0, detail);
   check(`${label} modal items do not overlap each other`, m.overlaps.length === 0, detail);
@@ -923,6 +946,67 @@ async function rebirthModalFocusTrap(cdp, page) {
   f = await page.evaluate(MODAL_FOCUS_STATE);
   check('(k) Esc closes the modal, clears inert and returns focus to [환생]',
     f.hidden && f.headerInert === false && f.mainInert === false && f.act === 'askRebirth', JSON.stringify(f));
+  await page.evaluate(`localStorage.removeItem(${REBIRTH_MIRROR_KEY}); true`);
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+}
+
+/**
+ * (p) REQ-054 창 높이: 가장 긴 환생 확인 창(+MAX 검·미수령 보상 경고)과 오프라인 보상 창(상한 문구·광석 줄)이
+ * 1280x800·1280x600·360x640에서 뷰포트 안에 있고, 환생 창은 열자마자(스크롤 없이) 취소·확인이 보이며 첫 포커스(취소)도 보인다.
+ * 맨 아래로 스크롤해도 두 버튼이 보인다. 크기마다 창 높이와 뷰포트 높이를 기록한다
+ */
+const MODAL_FIT_VIEWPORTS = [{ width: 1280, height: 800 }, { width: 1280, height: 600 }, { width: 360, height: 640 }];
+const OFFLINE_AWAY_MS = 10 * 3600 * 1000;   // 상한(8시간)을 넘겨 "최대 N시간까지 적립" 줄까지 나오는 가장 긴 오프라인 창
+function modalFitSeed() {
+  const st = JSON.parse(rebirthSeed('open'));
+  st.idle.autoOn = true;
+  st.idle.lastSeen = Date.now() - OFFLINE_AWAY_MS;
+  return JSON.stringify(st);
+}
+const OFFLINE_MODAL_MEASURE = `(() => {
+  const modal = document.getElementById('modal');
+  const sheet = modal.querySelector('.sheet');
+  if (modal.hidden || modal.dataset.kind !== 'offline' || !sheet) return { open: false };
+  const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  const sr = sheet.getBoundingClientRect();
+  const btn = sheet.querySelector('[data-act="closeModal"]');
+  const br = btn.getBoundingClientRect();
+  const top = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+  const e = ${REBIRTH_EDGE_PX};
+  return { open: true, vh, sheetH: Math.round(sr.height), scrollH: sheet.scrollHeight, clientH: sheet.clientHeight,
+    inside: sr.top >= -e && sr.bottom <= vh + e && sr.left >= -e && sr.right <= vw + e,
+    btnShown: br.top >= sr.top - e && br.bottom <= sr.bottom + e && br.bottom <= vh + e && !!top && btn.contains(top),
+    capped: sheet.textContent.includes('시간까지 적립') };
+})()`;
+
+async function modalFitAt(cdp, page, vp) {
+  const label = `(p) ${vp.width}x${vp.height}`;
+  check(`${label} index.html loads the +MAX save with 10h offline`, await openGame(cdp, page, { save: modalFitSeed(), order: '1' }));
+  await setViewport(cdp, vp);
+  const off = await page.evaluate(OFFLINE_MODAL_MEASURE);
+  const offDetail = JSON.stringify(off);
+  console.log(`      ${label} offline sheet ${off.sheetH}px (content ${off.scrollH}px) / viewport ${off.vh}px`);
+  check(`${label} offline modal opens with the cap line`, off.open && off.capped, offDetail);
+  check(`${label} offline modal fits inside the viewport without scrolling and its button is visible`,
+    off.open && off.inside && off.scrollH <= off.clientH + REBIRTH_EDGE_PX && off.btnShown, offDetail);
+  await page.evaluate(`document.querySelector('#modal [data-act="closeModal"]').click(); true`);
+  check(`${label} offline modal closes`, await page.waitFor(MODAL_HIDDEN, 2000), offDetail);
+
+  await measurePanel(page, 'records');
+  check(`${label} clicking [환생] opens the confirm modal`, await openRebirthModal(page));
+  const m = await page.evaluate(REBIRTH_MODAL_MEASURE);
+  const detail = JSON.stringify(m);
+  console.log(`      ${label} rebirth sheet ${m.sheetH}px (content ${m.scrollH}px, scrolls ${m.scrolls}) / viewport ${m.vh}px; buttons at open ${m.btnsAtOpen.join(', ')}; visible ${m.btnsVisible}, after scroll ${m.btnsReachable}`);
+  check(`${label} rebirth modal shows the unclaimed-rewards warning`, m.sheet && m.warn, detail);
+  check(`${label} rebirth sheet is inside the viewport`, m.inside, detail);
+  check(`${label} cancel (initial focus) and confirm are visible without scrolling`, m.focus === 'cancelRebirth' && m.btnsVisible, detail);
+  check(`${label} after scrolling the sheet to the bottom both buttons are inside the viewport`, m.btnsReachable && m.footOverlaps.length === 0, detail);
+  await pressEscape(cdp);
+  check(`${label} Esc closes the confirm modal`, await page.waitFor(MODAL_HIDDEN, 2000), detail);
+}
+
+async function modalFit(cdp, page) {
+  for (const vp of MODAL_FIT_VIEWPORTS) await modalFitAt(cdp, page, vp);
   await page.evaluate(`localStorage.removeItem(${REBIRTH_MIRROR_KEY}); true`);
   await cdp.send('Emulation.clearDeviceMetricsOverride');
 }
@@ -1234,6 +1318,7 @@ async function main() {
     await eventChipLayout(cdp, page);
     await rebirthLayout(cdp, page);
     await rebirthModalFocusTrap(cdp, page);
+    await modalFit(cdp, page);
     await fiveTabOverflow(cdp, page);
     await touchTargets(cdp, page);
     await masteryAndVersion(cdp, page);

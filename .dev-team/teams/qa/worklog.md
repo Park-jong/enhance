@@ -218,3 +218,10 @@
 - 산출물: 없음 (docs/verification-issues.md 변경 없음)
 - 결정 사항: APPROVED. 전 스위트 통과(541/756/29/36/189/1493/19). smoke-dom 30회 반복 0회 실패. 정체성 테스트는 git show 731f0c3 코드를 VM에 올려 비교하며, rules.js에 의도적 변경 시 8건 실패 확인.
 - 남은 문제: 없음
+
+## 2026-12-02 — 디자인 개편(담금질한 강철) 검증
+- 지시: 디렉터 / 관련 단계: post-1.0 디자인 / 처리한 요청: 없음
+- 참여 팀원: code-reviewer(diff 리뷰), tester(실브라우저 캡처 44장)
+- 산출물: 스크린샷 scratchpad\vis\ (vis.js, vis.log), docs/verification-issues.md V10 추가
+- 결정 사항: APPROVED. 전 스위트 통과(541/784/29/36/189/1507/19). high/medium 없음. 44px 터치 대상 미달은 기존 규칙 범위(기록 탭만)와 동일해 회귀 아님.
+- 남은 문제: should-fix 6건(.gold 글꼴, slot hover/드래그, kbd 대비, 사냥 쿨다운 채움, strip 포커스 링 잘림, #swordLv 테스트 없음), 비기록 탭 터치 대상 36~38px(기존)

@@ -10,7 +10,7 @@
 <link rel="icon" href="brand/logo/web/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="brand/logo/web/apple-touch-icon.png">
 <link rel="manifest" href="brand/logo/web/site.webmanifest">
-<meta name="theme-color" content="#0E1016">
+<meta name="theme-color" content="#1A1F27">
 </head>
 <body>
 
@@ -60,9 +60,14 @@
       </section>
 
       <section class="card">
+        <!-- 큰 단계 숫자·이름 줄은 보이는 장식(aria-hidden), 읽기용 전체 이름은 #swordName(화면에서만 감춤). 문구는 js/view.js -->
         <div class="title-row">
-          <span class="rarity" id="rarity">일반</span>
-          <span class="sword-name" id="swordName">+0 낡은 목검</span>
+          <span class="lv-num" id="swordLv" aria-hidden="true">+0</span>
+          <div class="title-text">
+            <span class="rarity" id="rarity">일반</span>
+            <span class="sword-label" id="swordLabel" aria-hidden="true">낡은 목검</span>
+          </div>
+          <span class="sword-name sr-only" id="swordName">+0 낡은 목검</span>
         </div>
         <p class="trait-line" id="traitLine" hidden></p>
 

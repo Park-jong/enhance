@@ -1245,6 +1245,8 @@ async function noActiveAfterDestroy(ok) {
     ok(env.byId['#gaugeLine'].hidden === true && (!env.byId['#sword'] || env.byId['#sword']._html === ''), label + ': no gauge line, no sword drawn');
     ok(env.byId['#stripActions']._html.includes('활성 검 없음') && !env.byId['#stripActions']._html.includes('sellSel'), label + ': strip says no active sword');
     ok(!/class="slot-card active/.test(env.byId['#strip']._html), label + ': no card marked active');
+    ok(env.byId['#swordLv'].hidden === true, label + ': big level number hidden');
+    ok(env.byId['#swordLabel'].textContent === '활성 검 없음' && env.byId['#swordLabel'].style.color === '', label + ': sword label says no active sword in the default color');
   };
   assertEmpty('after destroy');
   ['shop', 'forge', 'quests', 'idle', 'records'].forEach(t => click(env, 'tab', t));
@@ -1263,6 +1265,8 @@ async function noActiveAfterDestroy(ok) {
   click(env, 'activate', 2);
   ok(saved(env).active === 2 && env.byId['#stageEmpty'].hidden === true && env.byId['#vCost'].textContent !== '-', 'one click picks the next sword');
   ok(!env.byId['#btnEnhance'].disabled && !env.byId['#btnSell'].disabled, 'enhance / sell enabled again');
+  ok(env.byId['#swordLv'].hidden === false && env.byId['#swordLv'].textContent === '+9' && env.byId['#swordLabel'].textContent.endsWith(env.ctx.SG.C.SWORDS[9].n),
+    'big level number and label come back for the picked +9 sword');
   scanRendered();
 }
 
@@ -1970,9 +1974,16 @@ async function traitsUi(ok) {
   ok(!cardHTML(env, 3).includes('trait-chip') && cardHTML(env, 3).includes('data-sword="3"'), 'a sword without a trait shows no chip');
   ok(cardHTML(env, 1).includes('title="+17 시간을 베는 검 · 완벽한 약탈자 ·'), 'card title names the trait');
   ok(env.byId['#swordName'].textContent === '정교한 상인 · ' + V.swordName(13), 'name line "<tier> <kind> · <sword>": ' + env.byId['#swordName'].textContent);
+  // 화면용 두 줄: 큰 단계 숫자 #swordLv + 단계 없는 이름 #swordLabel(+10부터 희귀도 색)
+  const rarityColor = lv => C.RARITY.find(r => lv >= r.min).color;
+  ok(env.byId['#swordLv'].hidden === false && env.byId['#swordLv'].textContent === '+13', 'big level number shows +13: ' + env.byId['#swordLv'].textContent);
+  ok(env.byId['#swordLabel'].textContent === '정교한 상인 · ' + C.SWORDS[13].n, 'sword label "<tier> <kind> · <name>" without the level: ' + env.byId['#swordLabel'].textContent);
+  ok(env.byId['#swordLabel'].style.color === rarityColor(13) && rarityColor(13) === '#4da3ff', 'sword label takes the rarity color at +13 (희귀): ' + env.byId['#swordLabel'].style.color);
   ok(env.byId['#traitLine'].hidden === false && env.byId['#traitLine'].textContent === '이 검을 판매·납품할 때 골드 +20%', 'trade effect says "이 검" only: ' + env.byId['#traitLine'].textContent);
   click(env, 'activate', 3);
   ok(env.byId['#swordName'].textContent === V.swordName(2) && env.byId['#traitLine'].hidden === true, 'no trait: plain sword name, no effect line');
+  ok(env.byId['#swordLv'].textContent === '+2' && env.byId['#swordLabel'].textContent === C.SWORDS[2].n, 'no trait: +2 and the plain sword label');
+  ok(env.byId['#swordLabel'].style.color === '', 'below +' + C.DROP_FROM + ' the sword label keeps the default color');
   click(env, 'activate', 4);
   ok(env.byId['#traitLine'].textContent === '사냥당 광석 +40% · 수입 검 적용 중', 'income trait on a top sword: ' + env.byId['#traitLine'].textContent);
   click(env, 'activate', 6);
@@ -3318,7 +3329,7 @@ function brandLogo(ok) {
     const icons = hrefOf('icon'), touch = hrefOf('apple-touch-icon'), manifest = hrefOf('manifest');
     ok(icons.some(h => h.endsWith('favicon.ico')) && icons.some(h => h.endsWith('favicon.svg')) && touch.length === 1 && manifest.length === 1,
       `${page}: head links favicon.ico, favicon.svg, apple-touch-icon and the manifest: ${icons.concat(touch, manifest)}`);
-    ok(/<meta name="theme-color" content="#0E1016">/.test(head), `${page}: theme-color meta (#0E1016)`);
+    ok(/<meta name="theme-color" content="#1A1F27">/.test(head), `${page}: theme-color meta (#1A1F27, page background --bg)`);
     icons.concat(touch, manifest).forEach(href => ok(isRelative(href) && fs.existsSync(path.join(ROOT, href)),
       `${page}: ${href} is a relative path (works on file:// and /enhance/) and the file exists`));
 

@@ -248,3 +248,17 @@
 - 산출물: index.html, test.html, css/style.css, tests/smoke-dom.js(784), tests/browser-strip.js(1507), docs/design/m1-overview.md, brand/logo/README.md
 - 결정 사항: 헤더 ⚔️ → symbol-small-gold.svg(img, 1.2em, alt=""), 텍스트는 HTML 유지. 아이콘 경로는 html 기준 상대경로. 헤더 높이 변화 없음(48/48/56).
 - 남은 문제: brand/ 가 미추적이므로 같은 커밋에 포함해야 함. 커밋 안 함.
+
+## 2026-12-02 — 담금질한 강철 비주얼 리디자인
+- 지시: 디렉터 / 관련 단계: 1.1 이후 시각 다듬기 / 처리한 요청: 없음
+- 참여 팀원: 클라이언트 프로그래머
+- 산출물: css/style.css, js/view.js(--heat, 레벨 숫자 분리), index.html, test.html, tests/smoke-dom.js(theme-color 기대값) — 미커밋
+- 결정 사항: 팔레트·--num 숫자 폰트·거대 +N·열 글로우 적용, 카드 안 카드를 구분선 행으로 교체. --warn은 #ff9f1c 유지(앰버 계열이라 ember와 혼동 적음), --bad는 AA 때문에 #ff6680으로 상향. 전체 7개 스위트 통과.
+- 남은 문제: 저장 보호 배너 스크린샷 미확인, 브랜드 manifest의 theme_color(#0E1016) 불일치, 모바일 글자 크기 소폭 증가(12→13, 14→15).
+
+## 2026-12-02 — 디자인 개편 낮음 정리 6건 (REQ-054)
+- 지시: 디렉터 / 관련 단계: 디자인 개편 후속 / 처리한 요청: REQ-054
+- 참여 팀원: client-programmer
+- 산출물: css/style.css, tests/smoke-dom.js (미커밋)
+- 결정 사항: .gold·.buy는 var(--num), var(--kr)가 Chrome에서 Hangul을 generic sans-serif로 보내므로 --num-face/--num-kr 변수로 분리. 사냥 쿨다운은 하단 3px 금색 바(3.45:1). kbd 6.40:1. .strip 상단 패딩 4px + 음수 마진으로 카드 위치 유지. smoke 794, browser-strip 1507 통과.
+- 남은 문제: .mastery-list :first-child 보조 항목은 2열 격자라 생략. #log li.gold가 .gold의 flex·18px를 받음(기존 동작). V10 예방 규칙의 글꼴 예시 수정 필요(QA에 요청).

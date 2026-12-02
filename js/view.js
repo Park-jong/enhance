@@ -392,7 +392,7 @@
 
   // ============================================================ 검 카드 / 확률
   const NO_SWORD = -1;
-  const DEFAULT_TIER = '#3a4060';
+  const DEFAULT_TIER = '#3a4253';
   let renderedLevel = NO_SWORD;
 
   function breakdownHTML(c) {
@@ -463,11 +463,21 @@
     $('#incomeNote').textContent = `사냥·자동 수입 기준: 보관함 최고 검 +${R.topLv(S)}${shares.length ? ` · 특성 ${shares.join(' · ')}` : ''}${incomeEventText(S)}`;
   }
 
-  /** 활성 검 이름 줄 "완벽한 약탈자 · +12 …"과 그 아래 효과 문장. 특성이 없으면 기존 표기 */
+  /**
+   * 활성 검 이름 줄 "완벽한 약탈자 · +12 …"과 그 아래 효과 문장. 특성이 없으면 기존 표기.
+   * 화면에는 큰 단계 숫자(#swordLv)와 단계 없는 이름(#swordLabel)으로 나눠 보이고, 전체 이름(#swordName)은 스크린 리더용
+   */
   function renderSwordTitle(S, sw, lv, trait) {
     $('#swordName').textContent = trait ? `${traitName(trait)} · ${swordName(lv)}` : swordName(lv);
+    $('#swordLv').textContent = `+${lv}`;
+    $('#swordLabel').textContent = trait ? `${traitName(trait)} · ${C.SWORDS[lv].n}` : C.SWORDS[lv].n;
     $('#traitLine').hidden = !trait;
     $('#traitLine').textContent = trait ? traitLineText(S, sw, trait) : '';
+  }
+
+  /** 검 무대 뒤 엠버 열기 세기(0~1 = 단계/최대). 표시 전용 */
+  function setStageHeat(lv) {
+    $('#stage').style.setProperty('--heat', String(lv / C.MAX));
   }
 
   /** 활성 검 없음(파괴 직후): 검 대신 선택 안내, 수치는 모두 '-' */
@@ -475,8 +485,11 @@
     $('#rarity').hidden = true;
     renderSwordTitle(S, null, 0, null);
     $('#swordName').textContent = '활성 검 없음';
-    $('#swordName').style.color = '';
+    $('#swordLv').hidden = true;
+    $('#swordLabel').textContent = '활성 검 없음';
+    $('#swordLabel').style.color = '';
     document.documentElement.style.setProperty('--tier', DEFAULT_TIER);
+    setStageHeat(0);
     if (renderedLevel !== NO_SWORD) {
       $('#sword').innerHTML = '';
       $('#sword').classList.remove('mythic');
@@ -509,8 +522,10 @@
     $('#rarity').textContent = rar.name;
     $('#rarity').style.color = rar.color;
     renderSwordTitle(S, sw, l, view.trait || null);
-    $('#swordName').style.color = l >= C.DROP_FROM ? rar.color : '';
+    $('#swordLv').hidden = false;
+    $('#swordLabel').style.color = l >= C.DROP_FROM ? rar.color : '';
     document.documentElement.style.setProperty('--tier', C.SWORDS[l].g || DEFAULT_TIER);
+    setStageHeat(l);
     if (renderedLevel !== l) {
       $('#sword').innerHTML = FX.swordSVG(l, 'main');
       $('#sword').classList.toggle('mythic', isMax);
