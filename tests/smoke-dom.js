@@ -459,6 +459,9 @@ async function main() {
   // 7b-10) 9-2: M2 아이콘(SVG 있음 / 에셋 없음 폴백)·특성 등급 점·확정 배지·토스트는 이모지
   await m2IconsUi(ok);
 
+  // 7b-11) 로고 적용: 헤더 금색 검 심볼(작은 판) + 글자, 파비콘·앱 아이콘·매니페스트(상대 경로, 파일 존재)
+  brandLogo(ok);
+
   // 7c) 대장간 탭이 열려 있으면 파편 0개여도 파편 교환 섹션을 보여 준다
   forgeShardExchange(ok);
 
@@ -3292,6 +3295,42 @@ async function req031(ok) {
 }
 
 /** 9-2: M2 아이콘 연결. 같은 저장을 에셋 있음/없음으로 열어 SVG와 폴백(이모지·특성 약자)을 비교한다 */
+/**
+ * 로고 적용(글자 없는 로고만): 두 페이지 헤더 로고 = 장식 심볼 img(brand/logo/symbol-small-gold.svg, 32px 이하라 작은 판) + 글자 "검 강화하기"(HTML 글자, 워드마크·조합 로고 없음).
+ * head의 파비콘·앱 아이콘·매니페스트·theme-color는 상대 경로(file://과 Pages 하위 경로 /enhance/)이고 파일이 있다. 매니페스트 아이콘은 매니페스트 기준 상대 경로
+ */
+function brandLogo(ok) {
+  const isRelative = href => !/^(?:[a-z]+:|\/)/i.test(href);
+  for (const page of ['index.html', 'test.html']) {
+    const html = fs.readFileSync(path.join(ROOT, page), 'utf8');
+    const logo = (html.match(/<div class="logo">([\s\S]*?)<\/div>/) || [])[1] || '';
+    const img = (logo.match(/^<img [^>]*>/) || [''])[0];
+    ok(/class="logo-mark"/.test(img) && /src="brand\/logo\/symbol-small-gold\.svg"/.test(img) && /alt=""/.test(img),
+      `${page}: header logo starts with the decorative small gold sword symbol: ${logo}`);
+    ok(fs.existsSync(path.join(ROOT, 'brand/logo/symbol-small-gold.svg')), `${page}: logo symbol file exists`);
+    const text = logo.replace(/<span[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, '').trim();
+    ok(text === '검 강화하기' && !logo.includes('⚔'), `${page}: logo text stays live HTML "검 강화하기" without the old emoji: ${text}`);
+    ok(!/wordmark|lockup/.test(html), `${page}: no wordmark or lockup artwork in the game`);
+    ok((page === 'test.html') === /<span class="badge bad">TEST<\/span>/.test(logo), `${page}: TEST badge only on the test page logo`);
+
+    const head = (html.match(/<head>([\s\S]*?)<\/head>/) || [])[1] || '';
+    const hrefOf = rel => (head.match(new RegExp('<link rel="' + rel + '"[^>]*href="([^"]+)"', 'g')) || []).map(tag => tag.match(/href="([^"]+)"/)[1]);
+    const icons = hrefOf('icon'), touch = hrefOf('apple-touch-icon'), manifest = hrefOf('manifest');
+    ok(icons.some(h => h.endsWith('favicon.ico')) && icons.some(h => h.endsWith('favicon.svg')) && touch.length === 1 && manifest.length === 1,
+      `${page}: head links favicon.ico, favicon.svg, apple-touch-icon and the manifest: ${icons.concat(touch, manifest)}`);
+    ok(/<meta name="theme-color" content="#0E1016">/.test(head), `${page}: theme-color meta (#0E1016)`);
+    icons.concat(touch, manifest).forEach(href => ok(isRelative(href) && fs.existsSync(path.join(ROOT, href)),
+      `${page}: ${href} is a relative path (works on file:// and /enhance/) and the file exists`));
+
+    const manifestPath = path.join(ROOT, manifest[0]);
+    const data = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    ok(data.name === '검 강화하기' && Array.isArray(data.icons) && data.icons.length >= 2 && (data.start_url === undefined || isRelative(data.start_url)),
+      `${page}: manifest is valid JSON with a name, icons and no absolute start_url`);
+    data.icons.forEach(icon => ok(isRelative(icon.src) && fs.existsSync(path.join(path.dirname(manifestPath), icon.src)),
+      `${page}: manifest icon ${icon.src} (${icon.sizes}) exists relative to the manifest`));
+  }
+}
+
 async function m2IconsUi(ok) {
   const C = require(path.join(ROOT, 'js', 'constants.js'));
   const KEY = 'sword-enhance-v2';

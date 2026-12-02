@@ -50,7 +50,9 @@ header {
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
-.logo { flex-shrink: 0; white-space: nowrap; font-weight: 800; font-size: 19px; letter-spacing: -.02em; }
+.logo { display: flex; align-items: center; gap: .3em; flex-shrink: 0; white-space: nowrap; font-weight: 800; font-size: 19px; letter-spacing: -.02em; }
+/* 금색 검 심볼(장식). 23px로 32px 이하라 brand/logo README의 작은 판(symbol-small)을 쓴다 */
+.logo-mark { flex-shrink: 0; width: 1.2em; height: 1.2em; }
 header > .badge { flex-shrink: 0; }
 .spacer { flex: 1; }
 /* 자원바·설정은 한 묶음으로 줄바꿈하고, 다음 줄로 내려가도 한 줄일 때처럼 오른쪽 끝에 붙는다(m1-overview §4).

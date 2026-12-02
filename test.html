@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>[TEST] 검 강화하기 · 강화 100%</title>
 <link rel="stylesheet" href="css/style.css">
+<!-- 파비콘·앱 아이콘(brand/logo/web, 상대 경로라 file://과 /enhance/ 하위 경로 모두 동작) -->
+<link rel="icon" href="brand/logo/web/favicon.ico" sizes="any">
+<link rel="icon" href="brand/logo/web/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="brand/logo/web/apple-touch-icon.png">
+<link rel="manifest" href="brand/logo/web/site.webmanifest">
+<meta name="theme-color" content="#0E1016">
 <link rel="stylesheet" href="css/test-mode.css">
 </head>
 <body class="test-mode">
@@ -25,7 +31,7 @@
 </div>
 
 <header>
-  <div class="logo">⚔️ 검 강화하기 <span class="badge bad">TEST</span></div>
+  <div class="logo"><img class="logo-mark" src="brand/logo/symbol-small-gold.svg" alt="" width="23" height="23">검 강화하기 <span class="badge bad">TEST</span></div>
   <!-- 마지막 저장 시도가 실패한 동안 지속 배지(문구는 js/view.js) -->
   <span class="badge bad save-badge" id="saveBadge" role="status" hidden></span>
   <!-- 진행 중인 시간 이벤트 칩과 상세 팝오버(내용은 js/view.js). 이벤트가 없으면 숨김 -->

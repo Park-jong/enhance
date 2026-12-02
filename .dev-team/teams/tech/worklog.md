@@ -241,3 +241,10 @@
 - 산출물: js/constants.js, rules.js, rebirth.js, view.js, index.html, test.html, css/style.css, docs/content/m2-wording.md, docs/qa/m2-playtest-checklist.md, docs/design/m2-rebirth.md §15 동기화, tests/run-tests.js, smoke-dom.js, browser-strip.js
 - 결정 사항: 저항 0이면 1.0.0과 동일(커밋 731f0c3 기준 동일성 테스트). +10 이상 유지 실패 0%도 표시. AC45 주문서 검사는 +14로 이동(주문서는 +10~+14만). 소급 명성 없음.
 - 남은 문제: 콘텐츠의 신규 문구 검토, 플레이 테스트(AC 57), m2-overview 상태 줄 갱신(설계 팀)
+
+## 2026-12-02 — 글자 없는 로고(심볼·파비콘·아이콘) 게임 적용
+- 지시: 디렉터 / 관련 단계: 브랜드 로고 적용 / 처리한 요청: 없음
+- 참여 팀원: client-programmer
+- 산출물: index.html, test.html, css/style.css, tests/smoke-dom.js(784), tests/browser-strip.js(1507), docs/design/m1-overview.md, brand/logo/README.md
+- 결정 사항: 헤더 ⚔️ → symbol-small-gold.svg(img, 1.2em, alt=""), 텍스트는 HTML 유지. 아이콘 경로는 html 기준 상대경로. 헤더 높이 변화 없음(48/48/56).
+- 남은 문제: brand/ 가 미추적이므로 같은 커밋에 포함해야 함. 커밋 안 함.

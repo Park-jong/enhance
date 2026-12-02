@@ -16,6 +16,7 @@
  *      데스크톱 폭에서 기록 패널이 내용보다 작게 줄지 않는다(scrollHeight <= clientHeight, V4)
  *  (l) 5탭(상점·대장간·의뢰·방치·기록)이 320·390·720·1280px에서 가로 스크롤 없이 카드 안에 들어가고 헤더 항목이 겹치지 않으며 로고가 한 줄이다.
  *      배지 없는 기본 헤더는 1280·1024px에서 한 줄이다(그 밖의 폭에서는 줄바꿈 허용). 기본 헤더도 300~1400px을 훑는다((i)와 같은 검사)
+ *      로고의 금색 검 심볼(작은 판 SVG)이 불러와지고 32px 이하이며 "검 강화하기" 글자와 세로 가운데가 맞고, 파비콘·앱 아이콘 파일이 브라우저에서 열린다(360·720·1280px, test.html 포함)
  *  (m) 360·390px 모바일에서 기록 탭 버튼(환생·명성 구매·받기·모두 받기·칭호·기념비)과 환생 확인 창 버튼이 44px 이상이다
  *  (n) 숙련 목록이 400·1280px에서 2열이고(320·360px은 1열) 이름·횟수 조각이 줄바꿈되거나 넘치지 않고 같은 폭에서 5탭 카드가 넘치지 않으며,
  *      설정 팝오버가 버전 줄(v + C.VERSION)을 포함해 320·360·400·1280px 화면 안에 열린다. 버전 줄 검사는 (i)의 설정 팝오버 검사에도 들어간다
@@ -65,7 +66,7 @@ const EVENT_VIEWPORTS = [{ width: 320, height: 568 }, { width: 360, height: 640 
   { width: 1280, height: 800 }];   // (i) 721·760: 모바일 배치(720px 이하)가 끝나는 경계 바로 위(V4)
 const EVENT_STRESS_VIEWPORTS = [{ width: 320, height: 568 }, { width: 360, height: 640 }, { width: 390, height: 844 }, { width: 720, height: 800 },
   { width: 721, height: 800 }, { width: 760, height: 800 }, { width: 800, height: 800 }, { width: 1000, height: 800 }];   // (i) 모든 배지 스트레스
-const EVENT_SWEEP_MIN = 300;      // (i) 기본·최악 조합 헤더를 1px씩 훑는 폭 범위: 최악 조합이 두 줄에서 한 줄로 바뀌는 경계(약 1327px)까지 덮는다(V4)
+const EVENT_SWEEP_MIN = 300;      // (i) 기본·최악 조합 헤더를 1px씩 훑는 폭 범위: 최악 조합이 두 줄에서 한 줄로 바뀌는 경계(약 1333px)까지 덮는다(V4)
 const EVENT_SWEEP_MAX = 1400;
 const EVENT_REPORT_WIDTHS = [320, 360, 720, 721, 1000, 1280, 1400];
 const EVENT_NAME_HIDE_MAX = 520;  // (i) 이 폭 이하에서는 칩의 이름 글자를 화면에서 감춘다(css 규칙과 같은 경계)
@@ -951,6 +952,43 @@ const FULL_VIEWPORTS = [{ width: 320, height: 568 }, { width: 390, height: 844 }
 const DEFAULT_HEADER_WIDTHS = [1280, 1024];   // (l) 배지 없는 기본 헤더가 한 줄이어야 하는 폭
 const DEFAULT_HEADER_H = 56;   // (l) 줄바꿈 도입 전 데스크톱 한 줄 헤더 높이(m1-overview AC 7)
 const CARD_EDGE_PX = 0.5;
+const LOGO_WIDTHS = [360, 720, 1280];   // (l) 로고 심볼 검사 폭(모바일·경계·데스크톱)
+const LOGO_SYMBOL_MAX_PX = 32;          // brand/logo README: 32px 이하는 작은 판(symbol-small) 크기
+const LOGO_CENTER_EDGE_PX = 1.5;        // 심볼과 글자의 세로 가운데 차이 허용
+/** 헤더 로고 심볼(img)과 글자의 배치, head의 아이콘 링크 목록 */
+const LOGO_MEASURE = `(() => {
+  const logo = document.querySelector('header .logo');
+  const img = logo.querySelector('img.logo-mark');
+  const text = [...logo.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+  const range = document.createRange();
+  if (text) range.selectNodeContents(text);
+  const ir = img ? img.getBoundingClientRect() : null, tr = range.getBoundingClientRect();
+  return {
+    src: img ? img.getAttribute('src') : null, alt: img ? img.getAttribute('alt') : null, loaded: !!img && img.complete && img.naturalWidth > 0,
+    w: ir ? ir.width : 0, h: ir ? ir.height : 0, text: text ? text.textContent.trim() : '',
+    centerGap: ir ? Math.abs((ir.top + ir.bottom) / 2 - (tr.top + tr.bottom) / 2) : null,
+    icons: [...document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')].map(l => l.href),
+  };
+})()`;
+/** 아이콘 URL마다 이미지로 열어 본다(file://에서도 동작). 실패한 URL 목록을 돌려준다 */
+const ICON_LOAD_FAILURES = urls => `Promise.all(${JSON.stringify(urls)}.map(u => new Promise(ok => { const i = new Image(); i.onload = () => ok(i.naturalWidth > 0 ? null : u); i.onerror = () => ok(u); i.src = u; }))).then(r => r.filter(Boolean))`;
+
+/** (l) 헤더 로고의 금색 검 심볼과 파비콘·앱 아이콘(index.html·test.html) */
+async function logoSymbolChecks(cdp, page, label) {
+  for (const width of LOGO_WIDTHS) {
+    await setViewport(cdp, { width, height: 800 });
+    const m = await page.evaluate(LOGO_MEASURE);
+    const detail = JSON.stringify(m);
+    check(`${label} ${width}px: header logo shows the small gold sword symbol (decorative, loaded) before the text 검 강화하기`,
+      m.src === 'brand/logo/symbol-small-gold.svg' && m.alt === '' && m.loaded && m.text === '검 강화하기', detail);
+    check(`${label} ${width}px: logo symbol is at most ${LOGO_SYMBOL_MAX_PX}px and vertically centred with the text`,
+      m.h > 0 && m.h <= LOGO_SYMBOL_MAX_PX && m.w === m.h && m.centerGap <= LOGO_CENTER_EDGE_PX, detail);
+  }
+  const { icons } = await page.evaluate(LOGO_MEASURE);
+  const r = await cdp.send('Runtime.evaluate', { expression: ICON_LOAD_FAILURES(icons), awaitPromise: true, returnByValue: true });
+  const failed = r.exceptionDetails ? ['eval failed'] : r.result.value;
+  check(`${label} favicon.ico, favicon.svg and apple-touch-icon load in the browser`, icons.length === 3 && failed.length === 0, JSON.stringify({ icons, failed }));
+}
 /** 보이는 카드마다 흐름 안의 자손이 카드 좌우 끝을 넘지 않는지(V4). 스스로 가로 스크롤하는 영역 안쪽·떠 있는 팝오버는 제외 */
 const CARD_CONTENT_MEASURE = `(() => {
   const bad = [];
@@ -1001,6 +1039,7 @@ async function fiveTabOverflow(cdp, page) {
     check(`(l) default header at ${width}px keeps the ${DEFAULT_HEADER_H}px height`, Math.round(e.headerH) === DEFAULT_HEADER_H, String(e.headerH));
   }
   await headerSweep(cdp, page, '(l) default header');
+  await logoSymbolChecks(cdp, page, '(l) index.html');
   await page.evaluate(`localStorage.removeItem(${REBIRTH_MIRROR_KEY}); true`);
   await cdp.send('Emulation.clearDeviceMetricsOverride');
 }
@@ -1161,6 +1200,8 @@ async function testPageLoads(cdp, page) {
   check('(g) test.html loads with the seeded save', loaded);
   const options = await page.evaluate(`[document.querySelectorAll('#testTraitKind option').length, document.querySelectorAll('#testTraitTier option').length]`);
   check('(g) test panel trait selectors are filled', options[0] === C.TRAIT_KINDS.length && options[1] === C.TRAIT_TIER_MAX, JSON.stringify(options));
+  await logoSymbolChecks(cdp, page, '(l) test.html');
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
 }
 
 // ------------------------------------------------------------ 실행
